@@ -32,11 +32,11 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Samuel Morabito \email{sam.morabito@cnag.eu} (\href{https://orcid.org/0000-0002-7768-4856}{ORCID})
+\strong{Maintainer}: Samuel Morabito \email{smorabit82@gmail.com} (\href{https://orcid.org/0000-0002-7768-4856}{ORCID})
 
 Authors:
 \itemize{
-  \item Samuel Morabito \email{sam.morabito@cnag.eu} (\href{https://orcid.org/0000-0002-7768-4856}{ORCID})
+  \item Samuel Morabito \email{smorabit82@gmail.com} (\href{https://orcid.org/0000-0002-7768-4856}{ORCID})
 }
 
 }

@@ -10,7 +10,8 @@
 #' group median over the larger, and `cells_cond_cor`, the correlation of
 #' log cells with condition); `libsize_cond_cor` (correlation of log library
 #' size with condition); and testable genes (`n_testable` passing
-#' [edgeR::filterByExpr] under the comparison's design, and `frac_testable`).
+#' [edgeR::filterByExpr] under the comparison's design, on summed counts for both
+#' aggregations, and `frac_testable`).
 #' The testable-gene count is the denominator for the sensitivity fraction in
 #' [estimateSensitivity()]. Outlier-sample detection is part of layer 3, not
 #' here.
@@ -57,10 +58,8 @@ assessPseudobulk <- function(x) {
             bd <- build_design(d$group, d$covariates)
             n_testable <- if (!bd$estimable) {
                 NA_integer_
-            } else if (identical(md$aggregation, 'mean')) {
-                sum(edgeR::filterByExpr(d$counts, bd$design, lib.size = colSums(d$counts)))
             } else {
-                sum(edgeR::filterByExpr(edgeR::DGEList(d$counts), bd$design))
+                sum(testable_genes(d$counts, d$nCells, bd$design, md$aggregation))
             }
 
             cbind(key, min_cells = min(d$nCells), median_cells = stats::median(d$nCells),

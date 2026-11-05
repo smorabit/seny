@@ -25,7 +25,8 @@ fewer than \code{minCells} cells); group imbalance (\code{cells_ratio}, the smal
 group median over the larger, and \code{cells_cond_cor}, the correlation of
 log cells with condition); \code{libsize_cond_cor} (correlation of log library
 size with condition); and testable genes (\code{n_testable} passing
-\link[edgeR:filterByExpr]{edgeR::filterByExpr} under the comparison's design, and \code{frac_testable}).
+\link[edgeR:filterByExpr]{edgeR::filterByExpr} under the comparison's design, on summed counts for both
+aggregations, and \code{frac_testable}).
 The testable-gene count is the denominator for the sensitivity fraction in
 \code{\link[=estimateSensitivity]{estimateSensitivity()}}. Outlier-sample detection is part of layer 3, not
 here.

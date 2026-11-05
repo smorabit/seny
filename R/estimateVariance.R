@@ -242,13 +242,16 @@ fit_voom <- function(d, aggregation) {
     coef <- bd$coef
     if (identical(aggregation, 'mean')) {
         lib <- colSums(d$counts)
-        keep <- edgeR::filterByExpr(d$counts, design, lib.size = lib)
+        keep <- testable_genes(d$counts, d$nCells, design, 'mean')
+        # the prior count is on the scale of summed counts: one count spread over a
+        # sample's cells. a prior of 1 on per-cell means shrank every log fold change
+        # (~6x on OneK1K) while the power used the full target effect
         logcpm <- edgeR::cpm(d$counts[keep, , drop = FALSE], lib.size = lib,
-                             log = TRUE, prior.count = 1)
+                             log = TRUE, prior.count = 1 / mean(d$nCells))
         fit <- limma::eBayes(limma::lmFit(logcpm, design), trend = TRUE)
     } else {
         y <- edgeR::DGEList(d$counts)
-        keep <- edgeR::filterByExpr(y, design)
+        keep <- testable_genes(d$counts, d$nCells, design)
         y <- y[keep, , keep.lib.sizes = FALSE]
         y <- edgeR::calcNormFactors(y)
         v <- limma::voom(y, design)

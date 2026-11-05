@@ -59,6 +59,31 @@ test_that('mean aggregation works with voom and the method/aggregation guards fi
     expect_error(estimateVariance(x, 'dreamlet'), 'post-MVP')
 })
 
+test_that('mean aggregation tests the same genes as sum', {
+    # the expression filter is on summed counts for both aggregations; filtering the
+    # means directly kept only the most highly expressed genes (seny 0.99.0)
+    sce <- sim_sce(n_per_group = 8, n_genes = 300, cells_per = 50, seed = 7)
+    ap <- lapply(c('sum', 'mean'), function(agg) {
+        x <- pbSetup(sce, sample = 'donor', group = 'condition', annotations = 'cell_type',
+                     aggregation = agg)
+        assessPseudobulk(x)$n_testable
+    })
+    expect_identical(ap[[1]], ap[[2]])
+    x <- pbSetup(sce, sample = 'donor', group = 'condition', annotations = 'cell_type',
+                 aggregation = 'mean')
+    v <- estimateVariance(x, 'voom')
+    expect_identical(length(v$pergene[[1]]$genes), as.integer(ap[[2]][1]))
+
+    # and estimates fold changes on the same scale as sum (the log-CPM prior count
+    # once shrank them several-fold under mean)
+    xs <- pbSetup(sce, sample = 'donor', group = 'condition', annotations = 'cell_type')
+    vs <- estimateVariance(xs, 'voom')
+    de <- intersect(rownames(sce)[seq_len(15)], v$pergene[[1]]$genes)
+    ratio <- stats::median(abs(v$pergene[[1]]$logfc[de])) / stats::median(abs(vs$pergene[[1]]$logfc[de]))
+    expect_gt(ratio, 0.8)
+    expect_lt(ratio, 1.25)
+})
+
 test_that('the edgeR null fit keeps genes expressed in only one condition', {
     sce <- sim_sce(n_per_group = 6, n_genes = 200, cells_per = 40, seed = 10)
     cnt <- SummarizedExperiment::assay(sce, 'counts')

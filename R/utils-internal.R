@@ -148,3 +148,13 @@ build_design <- function(group, covariates = NULL) {
 mde_from_se <- function(se_log2, df, alpha, power = 0.8) {
     (stats::qt(1 - alpha / 2, df) + stats::qt(power, df)) * se_log2
 }
+
+# genes kept by edgeR::filterByExpr under the comparison's design. the filter's
+# count thresholds are on the scale of summed counts, so mean pseudobulks are
+# filtered on their sums (mean x cells per sample); filtering the means directly
+# kept only the most highly expressed genes
+#' @noRd
+testable_genes <- function(counts, n_cells, design, aggregation = 'sum') {
+    if (identical(aggregation, 'mean')) counts <- sweep(as.matrix(counts), 2, n_cells, '*')
+    edgeR::filterByExpr(edgeR::DGEList(counts), design)
+}
