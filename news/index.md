@@ -1,5 +1,21 @@
 # Changelog
 
+## seny 0.99.1
+
+- Bug fix: with `aggregation = "mean"`, the expression filter
+  ([`edgeR::filterByExpr`](https://rdrr.io/pkg/edgeR/man/filterByExpr.html))
+  was applied to the per-cell means, whose values sit far below its
+  count thresholds, so only the most highly expressed genes were tested
+  and comparisons were called Underpowered for too few testable genes.
+  Mean pseudobulks are now filtered on their sums (mean x cells per
+  sample), the same genes as `aggregation = "sum"`.
+- Bug fix: with `aggregation = "mean"`, the log-CPM prior count (1) was
+  added on the scale of per-cell means, which shrank every log fold
+  change several-fold while power was computed at the full target
+  effect, so power was overstated. The prior count is now one count per
+  sample on the summed scale (1 / mean cells per sample). Sum
+  aggregation is unchanged.
+
 ## seny 0.99.0
 
 First Bioconductor submission.

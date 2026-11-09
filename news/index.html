@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">seny</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.99.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.99.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -35,6 +35,11 @@
     </div>
 
     <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.99.1" id="seny-0991">seny 0.99.1<a class="anchor" aria-label="anchor" href="#seny-0991"></a></h2>
+<ul><li>Bug fix: with <code>aggregation = "mean"</code>, the expression filter (<code><a href="https://rdrr.io/pkg/edgeR/man/filterByExpr.html" class="external-link">edgeR::filterByExpr</a></code>) was applied to the per-cell means, whose values sit far below its count thresholds, so only the most highly expressed genes were tested and comparisons were called Underpowered for too few testable genes. Mean pseudobulks are now filtered on their sums (mean x cells per sample), the same genes as <code>aggregation = "sum"</code>.</li>
+<li>Bug fix: with <code>aggregation = "mean"</code>, the log-CPM prior count (1) was added on the scale of per-cell means, which shrank every log fold change several-fold while power was computed at the full target effect, so power was overstated. The prior count is now one count per sample on the summed scale (1 / mean cells per sample). Sum aggregation is unchanged.</li>
+</ul></div>
+    <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.99.0" id="seny-0990">seny 0.99.0<a class="anchor" aria-label="anchor" href="#seny-0990"></a></h2>
 <p>First Bioconductor submission.</p>
 <ul><li>Per-comparison adequacy calls (Adequate / Underpowered / Caution / Invalid) for pseudobulk differential expression, each with its reason: design and confounding (layer 1), pseudobulk quality and cell imbalance (layer 2), and variance structure and power at a target effect (layer 4), with edgeR, DESeq2 and voom.</li>
@@ -45,7 +50,8 @@
 <li>
 <code><a href="../reference/reportSeny.html">reportSeny()</a></code> writes a self-contained HTML report (an R Markdown template, editable via <code><a href="https://pkgs.rstudio.com/rmarkdown/reference/draft.html" class="external-link">rmarkdown::draft()</a></code>): summary, matrices, a sortable table of every comparison, composition and per-comparison cards.</li>
 </ul></div>
-  </main></div>
+  </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
+    </nav></aside></div>
 
 
     <footer><div class="pkgdown-footer-left">

@@ -12,8 +12,9 @@ imbalance (`cells_ratio`, the smaller group median over the larger, and
 `libsize_cond_cor` (correlation of log library size with condition); and
 testable genes (`n_testable` passing
 [edgeR::filterByExpr](https://rdrr.io/pkg/edgeR/man/filterByExpr.html)
-under the comparison's design, and `frac_testable`). The testable-gene
-count is the denominator for the sensitivity fraction in
+under the comparison's design, on summed counts for both aggregations,
+and `frac_testable`). The testable-gene count is the denominator for the
+sensitivity fraction in
 [`estimateSensitivity()`](https://smorabit.github.io/seny/reference/estimateSensitivity.md).
 Outlier-sample detection is part of layer 3, not here.
 

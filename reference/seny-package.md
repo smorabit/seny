@@ -37,10 +37,10 @@ Useful links:
 
 ## Author
 
-**Maintainer**: Samuel Morabito <sam.morabito@cnag.eu>
+**Maintainer**: Samuel Morabito <smorabit82@gmail.com>
 ([ORCID](https://orcid.org/0000-0002-7768-4856))
 
 Authors:
 
-- Samuel Morabito <sam.morabito@cnag.eu>
+- Samuel Morabito <smorabit82@gmail.com>
   ([ORCID](https://orcid.org/0000-0002-7768-4856))
