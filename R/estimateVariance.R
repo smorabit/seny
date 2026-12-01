@@ -246,8 +246,12 @@ fit_deseq2 <- function(d) {
     cd <- data.frame(group = d$group, row.names = colnames(counts))
     rhs <- 'group'
     if (!is.null(d$covariates) && ncol(d$covariates) > 0) {
-        cd <- cbind(cd, d$covariates)
-        rhs <- paste(c(colnames(d$covariates), 'group'), collapse = ' + ')
+        # placeholder names: DESeq2 cannot parse column names like 'batch-adj' or
+        # 'sex 2' in its design formula, even backticked
+        covs <- d$covariates
+        colnames(covs) <- paste0('cov', seq_len(ncol(covs)))
+        cd <- cbind(cd, covs)
+        rhs <- paste(c(colnames(covs), 'group'), collapse = ' + ')
     }
     dds <- DESeq2::DESeqDataSetFromMatrix(counts, cd, stats::as.formula(paste('~', rhs)))
     dds <- DESeq2::estimateSizeFactors(dds, type = 'poscounts')

@@ -18,7 +18,7 @@
 plotCells <- function(res) {
     pb <- require_attr(res, 'pb')
     cd <- do.call(rbind, lapply(as.list(pb), function(se) {
-        d <- as.data.frame(SummarizedExperiment::colData(se))
+        d <- as.data.frame(SummarizedExperiment::colData(se), optional = TRUE)
         d$annotation <- S4Vectors::metadata(se)$annotation
         d[, c('annotation', 'cluster', 'group', 'nCells')]
     }))

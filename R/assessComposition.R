@@ -210,7 +210,7 @@ cluster_share <- function(cell_counts, sides) {
 #' @noRd
 parent_composition <- function(se, child_se, hier, ann, child_ann, cl, A, B, sides, key, fit,
                                alpha, pergene, power, fdr, reference, th) {
-    cd <- as.data.frame(SummarizedExperiment::colData(se))
+    cd <- as.data.frame(SummarizedExperiment::colData(se), optional = TRUE)
     sel <- cd$cluster == cl & cd$group %in% c(sides$A, sides$B)
     s_grp <- stats::setNames(ifelse(cd$group[sel] %in% sides$B, 'B', 'A'), cd$sample[sel])
     hc <- hier$cells[hier$cells$parent_annotation == ann & hier$cells$child_annotation == child_ann &

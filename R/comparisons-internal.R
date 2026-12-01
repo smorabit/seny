@@ -51,7 +51,7 @@ contrast_sides <- function(md, A, B) {
 #' @noRd
 comparison_data <- function(se, cluster, A, B) {
     md <- S4Vectors::metadata(se)
-    cd <- as.data.frame(SummarizedExperiment::colData(se))
+    cd <- as.data.frame(SummarizedExperiment::colData(se), optional = TRUE)
     sides <- contrast_sides(md, A, B)
     sel <- cd$cluster == cluster & cd$group %in% c(sides$A, sides$B)
     if (sum(sel) == 0) return(NULL)

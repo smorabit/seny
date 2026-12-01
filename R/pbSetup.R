@@ -11,6 +11,11 @@
 #' [estimateVariance()]) is estimated here, while the cells are in hand, so the
 #' later steps never need the single-cell object again.
 #'
+#' Column names are used as given, including ones that are not syntactic R
+#' names (`"batch-adj"`, `"sex 2"`). The `sample`, `group`, `covariates` and
+#' `screen` columns must have no `NA`: it is an error naming the column and the
+#' samples affected. A cell with an `NA` annotation is left out of that level.
+#'
 #' @param sce A [SingleCellExperiment::SingleCellExperiment] or
 #'   [SummarizedExperiment] with a raw-count assay (non-negative integers). The
 #'   assay may be a base or sparse matrix, or an out-of-memory matrix such as a
@@ -81,10 +86,23 @@ pbSetup <- function(sce, sample, group, annotations, covariates = character(0),
     if (length(thetaReps) != 1 || is.na(thetaReps) || thetaReps < 0 || thetaReps != round(thetaReps)) {
         stop('thetaReps must be a non-negative integer (0 skips the theta fit)')
     }
-    cd <- as.data.frame(SummarizedExperiment::colData(sce))
+    cd <- as.data.frame(SummarizedExperiment::colData(sce), optional = TRUE)
     need <- c(sample, group, annotations, covariates, screen)
     miss <- setdiff(need, colnames(cd))
     if (length(miss)) stop('columns not found in colData: ', paste(miss, collapse = ', '))
+    # NA in an annotation drops the cell on purpose; anywhere else it would break
+    # the design downstream, so stop here and name the column
+    has_na <- Filter(function(col) anyNA(cd[[col]]), c(sample, group, covariates, screen))
+    if (length(has_na)) {
+        detail <- vapply(has_na, function(col) {
+            na_samples <- unique(as.character(cd[[sample]][is.na(cd[[col]])]))
+            paste0(col, ' (', sum(is.na(cd[[col]])), ' cells in ', length(na_samples), ' sample(s): ',
+                   paste(utils::head(na_samples, 5), collapse = ', '),
+                   if (length(na_samples) > 5) ', ...' else '', ')')
+        }, character(1))
+        stop('NA values in colData column(s): ', paste(detail, collapse = '; '),
+             '. Remove these cells or give the NAs a level of their own before running seny.')
+    }
     both <- intersect(covariates, screen)
     if (length(both)) stop('a column is either adjusted (covariates) or screened only (screen): ',
                            paste(both, collapse = ', '))
@@ -234,7 +252,7 @@ build_annotation_set <- function(counts, cd, sample, group, ann, covariates, scr
 
     se <- SummarizedExperiment::SummarizedExperiment(
         assays = list(counts = pb),
-        colData = S4Vectors::DataFrame(meta))
+        colData = S4Vectors::DataFrame(meta, check.names = FALSE))
     S4Vectors::metadata(se) <- list(sample = sample, group = group,
         covariates = covariates, screen = screen, contrasts = contrasts, minCells = minCells,
         aggregation = aggregation, theta = thetas, annotation = ann,

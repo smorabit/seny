@@ -16,6 +16,17 @@ Fixes and additions from the first run on an independent real dataset (about
   comparison's pseudobulks (a covariate fine for the dataset can have one level
   in a small cluster). It is left out of that comparison's design and named in
   `covariates_dropped` and the reason.
+* Column names that are not syntactic R names, such as `batch-adj` or
+  `sex 2`, now work as `sample`, `group`, `annotations`, `covariates` and
+  `screen`. `pbSetup()` converted `colData` with `check.names = TRUE`, so such a
+  name was rewritten and reported as "columns not found in colData", and the
+  DESeq2 design formula could not parse it. Results equal those for the same
+  column under a plain name (#1).
+* An `NA` in the `sample`, `group`, `covariates` or `screen` column is now an
+  error from `pbSetup()` naming the column and the samples affected. It used to
+  crash the run (`NA` group) or make every comparison Invalid with an internal
+  design error (`NA` covariate). An `NA` annotation still just leaves the cell
+  out (#1).
 * Numeric covariates keep their type. They were coerced to character, so each
   distinct value became a factor level: the standardised mean difference was
   always 0 and the design had one dummy per value instead of one slope.

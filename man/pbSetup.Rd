@@ -99,6 +99,11 @@ names and per-cluster cell-level overdispersion (\code{theta}) in \code{metadata
 Cell-level \code{theta} (within-donor cell-to-cell overdispersion, needed by
 \code{\link[=estimateVariance]{estimateVariance()}}) is estimated here, while the cells are in hand, so the
 later steps never need the single-cell object again.
+
+Column names are used as given, including ones that are not syntactic R
+names (\code{"batch-adj"}, \code{"sex 2"}). The \code{sample}, \code{group}, \code{covariates} and
+\code{screen} columns must have no \code{NA}: it is an error naming the column and the
+samples affected. A cell with an \code{NA} annotation is left out of that level.
 }
 \examples{
 sce <- readRDS(system.file("extdata", "example_sce.rds", package = "seny"))

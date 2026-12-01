@@ -75,7 +75,7 @@ sens_one <- function(res, comparison) {
 cells_one <- function(res, row) {
     pb <- require_attr(res, 'pb')
     se <- pb[[row$annotation]]
-    cd <- as.data.frame(SummarizedExperiment::colData(se))
+    cd <- as.data.frame(SummarizedExperiment::colData(se), optional = TRUE)
     sides <- contrast_sides(S4Vectors::metadata(se), row$A, row$B)
     cd <- cd[cd$cluster == row$cluster & cd$group %in% c(sides$A, sides$B), , drop = FALSE]
     cd$group <- factor(ifelse(cd$group %in% sides$B, row$B, row$A), levels = c(row$A, row$B))
