@@ -8,7 +8,7 @@ reportSeny(
   res,
   file = "seny_report.html",
   title = "seny report",
-  maxCards = 100,
+  maxCards = 30,
   open = interactive()
 )
 }
@@ -19,7 +19,8 @@ reportSeny(
 
 \item{title}{Report title.}
 
-\item{maxCards}{Maximum number of comparison cards. Default 100.}
+\item{maxCards}{Maximum number of comparison cards. Default 30, which keeps
+the file a few MB; every comparison is in the table either way.}
 
 \item{open}{Open the report in a browser when done. Default
 \code{interactive()}.}
@@ -30,7 +31,9 @@ The path of the report, invisibly.
 \description{
 Renders an \code{\link[=assessAll]{assessAll()}} result into one self-contained HTML file: a summary
 of the calls and the reasons behind them, a reminder that every comparison
-run should be reported, the traffic-light matrices, a sortable and
+run should be reported, the traffic-light matrices, the effect size each
+comparison would need to be adequate, the significance level (and \code{pi1})
+behind the calls, a sortable and
 searchable table of every comparison, the design and variance plots, the
 composition flags, a card per comparison (\code{\link[=plotComparison]{plotComparison()}}), and the
 thresholds used with their sources.

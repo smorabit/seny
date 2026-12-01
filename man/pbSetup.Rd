@@ -10,8 +10,8 @@ pbSetup(
   group,
   annotations,
   covariates = character(0),
+  screen = character(0),
   contrasts = NULL,
-  pairing = NULL,
   minCells = 10,
   aggregation = c("sum", "mean"),
   assayName = "counts",
@@ -38,14 +38,25 @@ a time (\code{options(seny.block_cells = ...)}, default 1e5).}
 (annotation level) to pseudobulk, e.g. \code{c("cell_type_broad")}.}
 
 \item{covariates}{Character vector of \code{colData} columns to carry as candidate
-confounders. Default none.}
+confounders. Default none. Each keeps its type: a numeric column (age, a QC
+metric) is screened by its standardised mean difference and enters the
+design as one slope; a character or factor column is screened by Cramer's V
+and enters as dummies. A covariate must be constant within a pseudobulk
+(sample x cluster), as donor-level variables are.}
 
-\item{contrasts}{Optional list of length-2 character vectors \code{c(A, B)} naming
-\code{group} levels to compare (B vs A). Default \code{NULL}: all non-reference levels
-versus the first level.}
+\item{screen}{Character vector of \code{colData} columns screened for confounding
+with the condition like \code{covariates}, but left out of the fitted design and
+the power: for a variable you want to know about but do not plan to adjust
+for (e.g. site, when site is nested in disease for some clusters). A
+confounded screened column gives a Caution worded "screened, not adjusted".
+Default none.}
 
-\item{pairing}{Optional \code{colData} column for paired designs (reserved; not
-used in the MVP).}
+\item{contrasts}{Optional list of contrasts, each B vs A: \code{c(A, B)}, two
+levels of \code{group}, or \code{list(A = , B = )} with one or more levels per side,
+which pools the levels of a side (e.g. every cancer type against healthy
+controls), optionally with \code{label = c(A = , B = )} naming the sides in the
+results (default: the levels joined by "+"). Default \code{NULL}: all
+non-reference levels versus the first level.}
 
 \item{minCells}{Integer; pseudobulks with fewer contributing cells are
 dropped. Default 10.}
@@ -67,8 +78,10 @@ variance decomposition from \code{\link[=estimateVariance]{estimateVariance()}} 
 \code{\link[=plotVariance]{plotVariance()}}, \code{\link[=plotRegime]{plotRegime()}}) needs theta. Use \code{thetaReps = 3} to get
 it, i.e. to see whether more donors or more cells would help.}
 
-\item{BPPARAM}{A \code{BiocParallelParam} object for the per-cluster theta
-estimation. Default \code{\link[BiocParallel:SerialParam]{BiocParallel::SerialParam()}}.}
+\item{BPPARAM}{A \code{BiocParallelParam} object. \code{\link[=pbSetup]{pbSetup()}} runs the annotation
+levels (aggregation and the theta fit) in parallel; \code{\link[=assessAll]{assessAll()}} also
+passes it to \code{\link[=estimateVariance]{estimateVariance()}}, which runs the per-comparison fits in
+parallel. Default \code{\link[BiocParallel:SerialParam]{BiocParallel::SerialParam()}}.}
 }
 \value{
 A named \link[S4Vectors:SimpleList]{S4Vectors::SimpleList} of \link[SummarizedExperiment:SummarizedExperiment]{SummarizedExperiment}, one per

@@ -4,12 +4,20 @@
 \alias{plotAdequacy}
 \title{Traffic-light matrix of adequacy calls}
 \usage{
-plotAdequacy(res)
+plotAdequacy(res, fill = c("call", "lfc_adequate"), horizontal = FALSE)
 }
 \arguments{
 \item{res}{The \link[S4Vectors:DataFrame]{S4Vectors::DataFrame} returned by \code{\link[=callComparisons]{callComparisons()}} or
 \code{\link[=assessAll]{assessAll()}}, one row per comparison, with \code{annotation}, \code{cluster}, \code{A},
-\code{B} and \code{call}.}
+\code{B} and \code{call} (and \code{lfc_adequate} for \code{fill = "lfc_adequate"}).}
+
+\item{fill}{\code{"call"} (default) or \code{"lfc_adequate"}: the absolute log2 fold
+change at which the expected recall reaches the Adequate threshold (from
+\code{\link[=estimateSensitivity]{estimateSensitivity()}}), printed in each tile, grey where it is not
+defined (an Invalid comparison).}
+
+\item{horizontal}{Put the clusters on the x axis and the contrasts on the y
+axis, which fits a page better with one or two contrasts. Default \code{FALSE}.}
 }
 \value{
 A named list of \code{ggplot} objects, one per annotation set (a
@@ -17,13 +25,17 @@ single-level input returns a one-element list).
 }
 \description{
 Renders the comparison table from \code{\link[=callComparisons]{callComparisons()}} (or \code{\link[=assessAll]{assessAll()}}) as a
-clusters-by-contrasts grid, one plot per annotation set, each tile coloured by
-the comparison's call (Adequate / Underpowered / Caution / Invalid). The call
-reasons stay in the table; the matrix is the at-a-glance view.
+clusters-by-contrasts grid, one plot per annotation set. By default each tile
+is coloured by the comparison's call (Adequate / Underpowered / Caution /
+Invalid). When most comparisons share one call, \code{fill = "lfc_adequate"}
+colours each tile by the absolute log2 fold change at which it would become
+adequate instead, which tells the comparisons apart. The call reasons stay in
+the table; the matrix is the at-a-glance view.
 }
 \examples{
 sce <- readRDS(system.file("extdata", "example_sce.rds", package = "seny"))
 res <- assessAll(sce, sample = "donor", group = "condition",
                  annotations = "cell_type", targetLFC = 1, thetaReps = 0)
 plotAdequacy(res)
+plotAdequacy(res, fill = "lfc_adequate", horizontal = TRUE)
 }

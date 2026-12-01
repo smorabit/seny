@@ -4,13 +4,20 @@
 \alias{estimateVariance}
 \title{Layer 4 (variance): null-model dispersion, decomposition and per-gene SE}
 \usage{
-estimateVariance(x, method = c("edgeR", "deseq2", "voom", "dreamlet"))
+estimateVariance(
+  x,
+  method = c("edgeR", "deseq2", "voom", "dreamlet"),
+  BPPARAM = BiocParallel::SerialParam()
+)
 }
 \arguments{
 \item{x}{A \link[S4Vectors:SimpleList]{S4Vectors::SimpleList} from \code{\link[=pbSetup]{pbSetup()}}.}
 
 \item{method}{One of \code{"edgeR"}, \code{"deseq2"}, \code{"voom"} (or the reserved
 \code{"dreamlet"}). Default \code{"edgeR"}.}
+
+\item{BPPARAM}{A \code{BiocParallelParam} object; the per-comparison fits run in
+parallel across comparisons. Default \code{\link[BiocParallel:SerialParam]{BiocParallel::SerialParam()}}.}
 }
 \value{
 A list with \code{summary} (a \code{data.frame}, one row per comparison, with the

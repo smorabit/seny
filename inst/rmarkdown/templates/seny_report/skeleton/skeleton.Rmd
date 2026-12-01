@@ -3,7 +3,7 @@ title: "`r params$title`"
 date: "`r format(Sys.Date())`"
 params:
   res_path: "seny_result.rds"
-  max_cards: 100
+  max_cards: 30
   title: "seny report"
 output:
   html_document:
@@ -50,6 +50,17 @@ if (!is.null(settings) && isTRUE(settings$thetaReps == 0)) {
                "default; the calls do not use it). Rerun `assessAll(..., thetaReps = 3)` to see whether more ",
                "donors or more cells would help each comparison.*\n\n"))
 }
+if (!is.null(settings) && !any(as.character(d$call) == "Adequate") && any(is.finite(d$lfc_adequate))) {
+    lfc <- d$lfc_adequate[is.finite(d$lfc_adequate)]
+    cat(sprintf(paste0(
+        '<div style="border-left: 4px solid #FEE08B; padding: 0.5em 1em; background: #FFFBEA;">',
+        "<b>No comparison is Adequate at |log2FC| %s.</b> The assessable comparisons would reach an ",
+        "expected recall of %s at a median |log2FC| of %.2g (range %.2g to %.2g); see ",
+        "<i>Effect size needed</i> below, and <code>updateSensitivity()</code> to re-run the call at another ",
+        "target without refitting.</div>\n\n"),
+        format(settings$targetLFC), format(settings$thresholds$sensitivity), stats::median(lfc),
+        min(lfc), max(lfc)))
+}
 cat(sprintf(paste0(
     '<div style="border-left: 4px solid #FDAE61; padding: 0.5em 1em; background: #FFF8EE;">',
     "<b>%d comparisons were assessed.</b> Report the full table, not only the comparisons that ",
@@ -63,7 +74,10 @@ if (length(codes)) {
     labels <- c(underpowered = "underpowered at the target effect", few_testable = "too few testable genes",
                 composition = "subtype composition shift", imbalance = "cell-count imbalance",
                 confounded = "confounded with a covariate", too_few_samples = "too few samples per group",
-                not_estimable = "design not estimable")
+                not_estimable = "design not estimable", error = "error while assessing",
+                covariate_dropped = "covariate constant, not adjusted (informational)",
+                subtype_shift = "subtype shift too small to flag (informational)",
+                same_cells = "same cells as a coarser cluster (informational)")
     tab <- sort(table(codes), decreasing = TRUE)
     knitr::kable(data.frame(reason = unname(ifelse(names(tab) %in% names(labels), labels[names(tab)], names(tab))),
                             comparisons = as.integer(tab)),
@@ -74,10 +88,12 @@ if (length(codes)) {
 ```{r settings}
 if (!is.null(settings)) {
     st <- data.frame(setting = c("seny version", "DE method", "target |log2FC|", "power", "FDR",
-                                 "sample", "group", "covariates", "minCells", "theta reps"),
+                                 "sample", "group", "covariates (adjusted)", "screened only", "minCells",
+                                 "theta reps"),
                      value = c(settings$version, settings$method, settings$targetLFC, settings$power,
                                settings$fdr, settings$sample, settings$group,
                                if (length(settings$covariates)) paste(settings$covariates, collapse = ", ") else "none",
+                               if (length(settings$screen)) paste(settings$screen, collapse = ", ") else "none",
                                settings$minCells, settings$thetaReps))
     knitr::kable(st, caption = "Settings of this run")
 }
@@ -94,15 +110,49 @@ h_matrix <- min(30, 1.5 + 0.25 * n_rows)
 for (cur in plotAdequacy(res)) print(cur)
 ```
 
+## Effect size needed
+
+Each tile is the absolute log2 fold change at which the comparison's expected recall would reach
+`r if (is.null(settings)) 0.5 else settings$thresholds$sensitivity` (the Adequate threshold), at the same per-gene significance level.
+Grey tiles have no estimate (Invalid comparisons).
+
+```{r lfc-matrices, fig.height = h_matrix}
+if (!is.null(d$lfc_adequate)) for (cur in plotAdequacy(res, fill = "lfc_adequate")) print(cur)
+```
+
+## Significance level behind the calls
+
+```{r pi1, results = "asis", fig.height = 3.2}
+if (!is.null(settings) && !is.null(d$pi1) && any(!is.na(d$pi1))) {
+    ok <- !is.na(d$pi1)
+    rule <- if (is.numeric(settings$pi1)) sprintf("fixed at %s", format(settings$pi1))
+            else "estimated per comparison from the fraction of genes its own test calls at the FDR (`pi1 = \"discoveries\"`)"
+    cat(sprintf(paste0("Power is evaluated at a per-gene significance level (alpha) mapped from the FDR through the ",
+                       "fraction of true positives, pi1, here %s. Median pi1 %.2g%% (range %.2g%% to %.2g%%), ",
+                       "median alpha %.2g. A comparison with almost no discoveries gets pi1 near 1/m and an ",
+                       "alpha near Bonferroni.\n\n"),
+                rule, 100 * stats::median(d$pi1[ok]), 100 * min(d$pi1[ok]), 100 * max(d$pi1[ok]),
+                stats::median(d$alpha[ok])))
+    print(ggplot2::ggplot(d[ok, ], ggplot2::aes(x = alpha, fill = call)) +
+        ggplot2::geom_histogram(bins = 30) +
+        ggplot2::scale_x_log10() +
+        ggplot2::scale_fill_manual(values = call_colours, drop = FALSE) +
+        ggplot2::labs(x = "per-gene alpha behind the call", y = "comparisons", fill = NULL) +
+        ggplot2::theme_minimal(base_size = 12))
+}
+```
+
 ## Comparison table
 
 Every comparison, sortable and searchable. Rows with a card link to it.
 
 ```{r table}
-cols <- intersect(c("annotation", "cluster", "contrast", "call", "expected_recall", "nA", "nB",
-                    "median_cells", "composition", "flags", "reason"), colnames(d))
+cols <- intersect(c("annotation", "cluster", "contrast", "call", "expected_recall", "lfc_adequate", "pi1",
+                    "nA", "nB", "median_cells", "composition", "flags", "reason"), colnames(d))
 tab <- d[, cols]
 tab$expected_recall <- round(tab$expected_recall, 2)
+if (!is.null(tab$lfc_adequate)) tab$lfc_adequate <- round(tab$lfc_adequate, 2)
+if (!is.null(tab$pi1)) tab$pi1 <- signif(tab$pi1, 2)
 tab$card <- ifelse(d$comparison %in% card_keys,
                    paste0('<a href="#', anchor(d$comparison), '">card</a>'), "")
 DT::formatStyle(
@@ -121,7 +171,7 @@ if (n_clusters <= 40) {
 } else {
     cat("Cells per sample: not drawn for", n_clusters, "clusters; see the comparison cards.\n")
 }
-if (!is.null(settings) && length(settings$covariates)) print(plotConfounding(res))
+if (!is.null(settings) && length(c(settings$covariates, settings$screen))) print(plotConfounding(res))
 if (!is.null(settings) && isTRUE(settings$thetaReps > 0)) {
     print(plotVariance(res))
     print(plotRegime(res))
@@ -143,6 +193,15 @@ if (all(d$composition %in% c("not assessed", NA))) {
         cat("\n\n###", cur, "\n\n")
         print(plotComposition(res, cur))
     }
+}
+shift_rows <- d[grepl("subtype_shift", d$flags), ]
+if (nrow(shift_rows)) {
+    cat("\n\n", nrow(shift_rows), "comparison(s) have a significant subtype shift that is not flagged, because at",
+        "their power the shift alone is expected to make few genes look DE. Keep these shifts in mind when",
+        "testing at a looser threshold or reading effect sizes:\n\n")
+    cat(paste0("- **", shift_rows$comparison, "**: ", shift_rows$comp_child, " ",
+               round(100 * shift_rows$comp_share_A), "% -> ", round(100 * shift_rows$comp_share_B),
+               "% (FDR ", signif(shift_rows$comp_min_fdr, 2), ")", collapse = "\n"), "\n")
 }
 ```
 

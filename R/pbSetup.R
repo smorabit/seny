@@ -23,12 +23,23 @@
 #' @param annotations Character vector of `colData` columns, each a clustering
 #'   (annotation level) to pseudobulk, e.g. `c("cell_type_broad")`.
 #' @param covariates Character vector of `colData` columns to carry as candidate
-#'   confounders. Default none.
-#' @param contrasts Optional list of length-2 character vectors `c(A, B)` naming
-#'   `group` levels to compare (B vs A). Default `NULL`: all non-reference levels
-#'   versus the first level.
-#' @param pairing Optional `colData` column for paired designs (reserved; not
-#'   used in the MVP).
+#'   confounders. Default none. Each keeps its type: a numeric column (age, a QC
+#'   metric) is screened by its standardised mean difference and enters the
+#'   design as one slope; a character or factor column is screened by Cramer's V
+#'   and enters as dummies. A covariate must be constant within a pseudobulk
+#'   (sample x cluster), as donor-level variables are.
+#' @param screen Character vector of `colData` columns screened for confounding
+#'   with the condition like `covariates`, but left out of the fitted design and
+#'   the power: for a variable you want to know about but do not plan to adjust
+#'   for (e.g. site, when site is nested in disease for some clusters). A
+#'   confounded screened column gives a Caution worded "screened, not adjusted".
+#'   Default none.
+#' @param contrasts Optional list of contrasts, each B vs A: `c(A, B)`, two
+#'   levels of `group`, or `list(A = , B = )` with one or more levels per side,
+#'   which pools the levels of a side (e.g. every cancer type against healthy
+#'   controls), optionally with `label = c(A = , B = )` naming the sides in the
+#'   results (default: the levels joined by "+"). Default `NULL`: all
+#'   non-reference levels versus the first level.
 #' @param minCells Integer; pseudobulks with fewer contributing cells are
 #'   dropped. Default 10.
 #' @param aggregation Either `"sum"` (counts, for the negative-binomial model) or
@@ -45,8 +56,10 @@
 #'   variance decomposition from [estimateVariance()] (shares, regime,
 #'   [plotVariance()], [plotRegime()]) needs theta. Use `thetaReps = 3` to get
 #'   it, i.e. to see whether more donors or more cells would help.
-#' @param BPPARAM A `BiocParallelParam` object for the per-cluster theta
-#'   estimation. Default [BiocParallel::SerialParam()].
+#' @param BPPARAM A `BiocParallelParam` object. [pbSetup()] runs the annotation
+#'   levels (aggregation and the theta fit) in parallel; [assessAll()] also
+#'   passes it to [estimateVariance()], which runs the per-comparison fits in
+#'   parallel. Default [BiocParallel::SerialParam()].
 #'
 #' @return A named [S4Vectors::SimpleList] of [SummarizedExperiment], one per
 #'   annotation level.
@@ -60,7 +73,7 @@
 #' @importFrom SummarizedExperiment SummarizedExperiment assay assayNames colData
 #' @importFrom S4Vectors SimpleList metadata metadata<-
 pbSetup <- function(sce, sample, group, annotations, covariates = character(0),
-                    contrasts = NULL, pairing = NULL, minCells = 10,
+                    screen = character(0), contrasts = NULL, minCells = 10,
                     aggregation = c('sum', 'mean'), assayName = 'counts',
                     thetaCells = 50, thetaDonors = 20, thetaReps = 0,
                     BPPARAM = BiocParallel::SerialParam()) {
@@ -69,12 +82,16 @@ pbSetup <- function(sce, sample, group, annotations, covariates = character(0),
         stop('thetaReps must be a non-negative integer (0 skips the theta fit)')
     }
     cd <- as.data.frame(SummarizedExperiment::colData(sce))
-    need <- c(sample, group, annotations, covariates)
+    need <- c(sample, group, annotations, covariates, screen)
     miss <- setdiff(need, colnames(cd))
     if (length(miss)) stop('columns not found in colData: ', paste(miss, collapse = ', '))
+    both <- intersect(covariates, screen)
+    if (length(both)) stop('a column is either adjusted (covariates) or screened only (screen): ',
+                           paste(both, collapse = ', '))
 
     if (!assayName %in% SummarizedExperiment::assayNames(sce)) {
-        assayName <- SummarizedExperiment::assayNames(sce)[1]
+        stop('assay "', assayName, '" not found; available: ',
+             paste(SummarizedExperiment::assayNames(sce), collapse = ', '))
     }
     counts <- SummarizedExperiment::assay(sce, assayName)
     check_counts(counts)
@@ -83,7 +100,7 @@ pbSetup <- function(sce, sample, group, annotations, covariates = character(0),
     contrasts <- resolve_contrasts(group_vec, contrasts)
 
     sets <- BiocParallel::bplapply(annotations, function(ann) {
-        build_annotation_set(counts, cd, sample, group, ann, covariates, contrasts,
+        build_annotation_set(counts, cd, sample, group, ann, covariates, screen, contrasts,
                              minCells, aggregation, thetaCells, thetaDonors, thetaReps)
     }, BPPARAM = BPPARAM)
     names(sets) <- annotations
@@ -128,18 +145,44 @@ infer_hierarchy <- function(cd, sample, annotations, min_purity = 0.8) {
     list(map = do.call(rbind, maps), cells = do.call(rbind, cells))
 }
 
-#' Default contrasts: every non-reference level versus the first level
+#' Contrasts as list(A = levels, B = levels, label = c(A = , B = )); default:
+#' every non-reference level versus the first level
+#'
+#' A contrast is `c(A, B)`, two levels of `group`, or `list(A = , B = )` with
+#' one or more levels per side (pooled), optionally with `label = c(A = , B = )`
+#' naming the sides (default: the levels joined by "+").
 #' @noRd
 resolve_contrasts <- function(group_vec, contrasts) {
     lv <- levels(factor(group_vec))
-    if (!is.null(contrasts)) return(contrasts)
-    if (length(lv) < 2) stop('group has fewer than two levels; nothing to compare')
-    lapply(lv[-1], function(b) c(lv[1], b))
+    if (is.null(contrasts)) {
+        if (length(lv) < 2) stop('group has fewer than two levels; nothing to compare')
+        contrasts <- lapply(lv[-1], function(b) c(lv[1], b))
+    }
+    lapply(contrasts, function(ct) {
+        if (is.list(ct)) {
+            if (!all(c('A', 'B') %in% names(ct))) stop('a pooled contrast is list(A = <levels>, B = <levels>)')
+            sides <- list(A = as.character(ct$A), B = as.character(ct$B))
+            label <- if (is.null(ct$label)) {
+                c(A = paste(sides$A, collapse = '+'), B = paste(sides$B, collapse = '+'))
+            } else {
+                stats::setNames(as.character(ct$label), c('A', 'B'))
+            }
+        } else {
+            if (length(ct) != 2) stop('a contrast is c(A, B), two levels of group, or list(A = , B = )')
+            sides <- list(A = as.character(ct[1]), B = as.character(ct[2]))
+            label <- c(A = sides$A, B = sides$B)
+        }
+        missing <- setdiff(c(sides$A, sides$B), lv)
+        if (length(missing)) stop('contrast levels not found in group: ', paste(missing, collapse = ', '))
+        if (length(intersect(sides$A, sides$B))) stop('a level cannot be on both sides of a contrast')
+        if (label[['A']] == label[['B']]) stop('the two sides of a contrast need different labels')
+        list(A = sides$A, B = sides$B, label = label)
+    })
 }
 
 #' Aggregate one annotation level and attach per-cluster theta
 #' @noRd
-build_annotation_set <- function(counts, cd, sample, group, ann, covariates,
+build_annotation_set <- function(counts, cd, sample, group, ann, covariates, screen,
                                  contrasts, minCells, aggregation, thetaCells,
                                  thetaDonors, thetaReps) {
     cluster <- as.character(cd[[ann]])
@@ -164,7 +207,10 @@ build_annotation_set <- function(counts, cd, sample, group, ann, covariates,
     meta <- data.frame(sample = first_of(sample), cluster = first_of(ann),
                        group = first_of(group), nCells = ncells,
                        row.names = colnames(pb), stringsAsFactors = FALSE)
-    for (cov in covariates) meta[[cov]] <- first_of(cov)
+    # covariates keep their own type, so a numeric one stays numeric (one slope in
+    # the design, screened by SMD) rather than one dummy per distinct value
+    first_cell <- match(colnames(pb), as.character(pbid))
+    for (cov in c(covariates, screen)) meta[[cov]] <- cd[[cov]][first_cell]
 
     # pre-filter per-sample cell counts, so layer 2 can report the fraction of
     # samples dropped for falling below minCells (the drop happens next)
@@ -190,7 +236,7 @@ build_annotation_set <- function(counts, cd, sample, group, ann, covariates,
         assays = list(counts = pb),
         colData = S4Vectors::DataFrame(meta))
     S4Vectors::metadata(se) <- list(sample = sample, group = group,
-        covariates = covariates, contrasts = contrasts, minCells = minCells,
+        covariates = covariates, screen = screen, contrasts = contrasts, minCells = minCells,
         aggregation = aggregation, theta = thetas, annotation = ann,
         cell_counts = cell_counts, cluster_totals = totals)
     se

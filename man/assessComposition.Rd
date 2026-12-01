@@ -40,7 +40,9 @@ cluster share \code{share_A}, \code{share_B}, \code{share_fdr}; the \code{compos
 the most shifted child \code{comp_child} with \code{comp_share_A}, \code{comp_share_B} and
 \code{comp_min_fdr}; \code{exp_comp_deg}, \code{frac_comp_expected}; \code{n_comp_sensitive},
 \code{frac_comp_sensitive}; \code{n_parent_deg},
-\code{n_comp_driven}, \code{frac_comp_driven}), \code{genes} (per gene and comparison:
+\code{n_comp_driven}, \code{frac_comp_driven}; \code{same_cells_as}, the coarser
+cluster whose cells this one repeats when it is that cluster's only
+subtype, else \code{NA}), \code{genes} (per gene and comparison:
 \code{lfc_comp}, \code{comp_power}, \code{mde}, \code{sensitive}, the observed \code{logfc}, \code{padj}, \code{parent_de},
 \code{child_de} and the attribution \code{label}) and \code{proportions} (per sample and
 child, the child's share of the parent).
@@ -56,7 +58,9 @@ step measures that risk for every comparison, in four parts:
 \item \strong{Cluster share} (every annotation level, reported only): the cluster's
 share of each sample's cells, A vs B, tested with \code{speckle::propeller}
 (arcsin-square-root proportions, limma). A cluster whose share shifts is
-not a problem for DE within it, so this never changes the call.
+not a problem for DE within it, so this never changes the call. The
+shares are of all the sample's cells, so they assume unsorted cells: with
+sorted fractions loaded in fixed proportions they reflect the loading.
 \item \strong{Subtype shift within the cluster} (needs a finer annotation nested in
 this one, see \code{\link[=pbSetup]{pbSetup()}}): propeller on the children's shares of the
 parent's cells, over the comparison's samples.

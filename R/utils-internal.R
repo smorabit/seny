@@ -112,6 +112,15 @@ cramers_v <- function(a, b) {
     sqrt(phi2_c / denom)
 }
 
+#' Maximum of a metric over covariates: `empty` without covariates of that kind,
+#' NA when every value is undefined
+#' @noRd
+max_or <- function(v, empty) {
+    if (!length(v)) return(empty)
+    if (all(is.na(v))) return(NA_real_)
+    max(v, na.rm = TRUE)
+}
+
 #' Variance inflation factor of the condition indicator against one covariate
 #' @noRd
 vif_cov <- function(cond, cov) {
@@ -121,7 +130,10 @@ vif_cov <- function(cond, cov) {
     } else if (stats::var(cov) == 0) {
         return(1)
     }
+    # a constant condition (one group empty) has no defined R^2
+    if (length(unique(cond)) < 2) return(NA_real_)
     r2 <- suppressWarnings(summary(stats::lm(cond ~ cov))$r.squared)
+    if (!is.finite(r2)) return(NA_real_)
     if (r2 >= 1 - 1e-9) Inf else 1 / (1 - r2)
 }
 

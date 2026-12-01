@@ -11,6 +11,7 @@ estimateSensitivity(
   fdr = 0.05,
   pi1 = "discoveries",
   alphaFixed = NULL,
+  recallTarget = defaultThresholds()$sensitivity,
   calibrate = FALSE
 )
 }
@@ -34,12 +35,18 @@ fit has no p-values).}
 uses the \code{pi1}-mapped level alone; a number makes the call use the stricter
 of the two (the larger MDE).}
 
+\item{recallTarget}{Expected recall that counts as adequate, for
+\code{lfc_adequate}. Default \code{defaultThresholds()$sensitivity} (0.5).}
+
 \item{calibrate}{Reserved; must be \code{FALSE} in the MVP.}
 }
 \value{
 A \code{data.frame}, one row per comparison, with \code{target_lfc}, the \code{pi1}
-and per-gene \code{alpha} used, \code{expected_recall} (the summary behind the call),
-\code{sensitivity_fraction}, \code{median_mde},
+and per-gene \code{alpha} used, \code{pi1_rule} (\code{"discoveries"} or \code{"fixed"}),
+\code{n_discoveries} (genes the comparison's own test calls at \code{fdr}),
+\code{expected_recall} (the summary behind the call), \code{lfc_adequate} (the
+smallest absolute log2 fold change at which the expected recall reaches
+\code{recallTarget}, at the same alpha; \code{Inf} beyond a 2^20-fold change), \code{sensitivity_fraction}, \code{median_mde},
 \code{median_mde_fdr}, \code{median_mde_fixed} (\code{NA} without \code{alphaFixed}) and
 \code{median_power}.
 }

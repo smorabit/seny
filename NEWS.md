@@ -1,3 +1,90 @@
+# seny 0.99.2
+
+Fixes and additions from the first run on an independent real dataset (about
+300 comparisons).
+
+## Bug fixes
+
+* One comparison can no longer stop a run. An error in any layer makes that
+  comparison Invalid, with the message in its `reason` and the new `error`
+  column; the other comparisons are assessed as usual.
+* `assessAll()` no longer crashes when a cluster has no pseudobulk in one
+  group (the variance inflation factor of a constant condition was `NaN`). Such
+  a comparison is Invalid ("no pseudobulk in one group"), and its power and
+  confounding metrics are `NA` instead of numbers for a one-group design.
+* `assessAll()` no longer crashes when a covariate is constant across one
+  comparison's pseudobulks (a covariate fine for the dataset can have one level
+  in a small cluster). It is left out of that comparison's design and named in
+  `covariates_dropped` and the reason.
+* Numeric covariates keep their type. They were coerced to character, so each
+  distinct value became a factor level: the standardised mean difference was
+  always 0 and the design had one dummy per value instead of one slope.
+* A missing `assayName` is an error listing the available assays. It used to
+  fall back to the first assay silently, which could run on the wrong matrix.
+* Under edgeR and DESeq2 the standard error of the log2 fold change now uses the
+  comparison's full design, `sqrt([(X'WX)^-1]_cond,cond)`, so a covariate
+  collinear with the condition inflates it (by about the square root of the
+  variance inflation factor) as it does in the user's fit; edgeR's residual
+  degrees of freedom are `n - p`. Comparisons without covariates are unchanged.
+  The two-group form overstated power for confounded designs. A design column
+  with no weight for a gene (no expected counts in every sample of one
+  covariate level) drops out of that gene's SE, the limit the user's fit
+  reaches, instead of making it `NA`.
+* An Invalid comparison (design not estimable, or fewer than `minSamples`
+  samples in a group) has no power metrics, and its reason no longer calls it
+  underpowered or short of testable genes.
+* A variance fit that fails is reported as an error (Invalid) instead of
+  leaving the comparison without a power estimate, which could be called
+  Adequate.
+
+## New features
+
+* `screen` (in `assessAll()` and `pbSetup()`): columns checked for confounding
+  like `covariates` but left out of the design and the power. A covariate
+  nested in the condition for some clusters is then reported as confounded
+  ("screened, not adjusted") instead of making the comparison not estimable.
+* Pooled contrast sides: a contrast can be `list(A = , B = )` with several
+  `group` levels per side and an optional `label`, so e.g. every cancer type
+  against healthy controls shares a run with single-level contrasts.
+* The confounding reason names each covariate past a threshold, says whether it
+  is adjusted or screened, and shows a categorical covariate's levels per group
+  (e.g. "chemistry (Cramer V 0.55; VIF 1.3; HF: v2 2, v3 0 | BC: v2 1, v3 4)").
+  The per-covariate metrics are in `attr(attr(res, "layers")$design, "covariates")`.
+* `BPPARAM` now also runs the per-comparison variance fits in parallel
+  (`estimateVariance(BPPARAM = )`), not only the annotation levels.
+
+## Reporting
+
+* The underpowered reason gives the effect size at which the comparison would
+  be adequate and the per-gene alpha behind the call, with the `pi1` it comes
+  from (e.g. "pi1 0.13% from 13 BH discoveries").
+* New columns: `lfc_adequate` (the absolute log2 fold change at which the
+  expected recall reaches the Adequate threshold), `pi1_rule`,
+  `n_discoveries`, `covariates_dropped`, `same_cells_as` and `error`.
+* `updateSensitivity()` re-runs the sensitivity, composition and call from a
+  stored `assessAll()` result at a new target effect, `pi1`, power, FDR or
+  thresholds, without refitting. The per-gene table now keeps the p-values and
+  log2 fold changes this needs.
+* A significant subtype shift too small for the composition flag at the
+  comparison's power is reported in the reason (informational, flag
+  `subtype_shift`).
+* A cluster with exactly the cells of a coarser one is marked (`same_cells_as`,
+  flag `same_cells`).
+* `plotAdequacy()` gains `fill = "lfc_adequate"` and `horizontal`; the legend
+  key of a call no comparison has is no longer drawn blank.
+* `reportSeny()` says when no comparison is Adequate, draws the effect size
+  each comparison needs and the distribution of the per-gene alpha, lists the
+  unflagged subtype shifts, and defaults to 30 cards (`maxCards`) to keep the
+  file small.
+
+## Other
+
+* The unused `pairing` argument of `pbSetup()` is removed.
+* The vignette installs from GitHub until Bioconductor acceptance, covers
+  covariates (including screening sex for sex-specific groups) and what to do
+  when nothing is adequate, and notes that cluster shares assume unsorted
+  cells.
+
 # seny 0.99.1
 
 * Bug fix: with `aggregation = "mean"`, the expression filter

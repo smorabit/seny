@@ -7,12 +7,23 @@
 assessDesign(x)
 }
 \arguments{
-\item{x}{A \link[S4Vectors:SimpleList]{S4Vectors::SimpleList} from \code{\link[=pbSetup]{pbSetup()}}.}
+\item{x}{A \link[S4Vectors:SimpleList]{S4Vectors::SimpleList} from \code{\link[=pbSetup]{pbSetup()}}.
+Covariates given as \code{screen} in \code{\link[=pbSetup]{pbSetup()}} are measured the same way but
+stay out of the design, so they never affect estimability or power. The
+per-covariate metrics (role, VIF, Cramer's V, SMD and, for a categorical
+covariate, its levels per group) are attached as \code{attr(, "covariates")}.
+
+A covariate constant across a comparison's pseudobulks (fine for the dataset,
+but one level within a small cluster) is left out of that comparison's design
+and listed in \code{covariates_dropped}. A comparison with no pseudobulk in one
+group is not estimable and has no confounding metrics. An error in one
+comparison makes that comparison non-estimable and is kept in
+\code{attr(, "errors")}, so one bad comparison never stops the run.}
 }
 \value{
 A \code{data.frame}, one row per comparison, with design and confounding
 metrics (\code{estimable}, \code{resid_df}, \code{nA}, \code{nB}, \code{max_vif}, \code{max_cramerV},
-\code{max_smd}).
+\code{max_smd}, \code{covariates_dropped}).
 }
 \description{
 For every comparison, measures whether the two-group contrast is estimable

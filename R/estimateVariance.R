@@ -26,6 +26,8 @@
 #' @param x A [S4Vectors::SimpleList] from [pbSetup()].
 #' @param method One of `"edgeR"`, `"deseq2"`, `"voom"` (or the reserved
 #'   `"dreamlet"`). Default `"edgeR"`.
+#' @param BPPARAM A `BiocParallelParam` object; the per-comparison fits run in
+#'   parallel across comparisons. Default [BiocParallel::SerialParam()].
 #' @return A list with `summary` (a `data.frame`, one row per comparison, with the
 #'   `method`, the NB decomposition and regime) and `pergene` (a named list of
 #'   per-comparison fits carrying `se_log2` and `df` for sensitivity, and the
@@ -40,35 +42,40 @@
 #' variance$summary[, c("comparison", "method", "median_phi_total")]
 #' @export
 #' @importFrom edgeR DGEList filterByExpr calcNormFactors estimateDisp glmQLFit aveLogCPM cpm
-estimateVariance <- function(x, method = c('edgeR', 'deseq2', 'voom', 'dreamlet')) {
+estimateVariance <- function(x, method = c('edgeR', 'deseq2', 'voom', 'dreamlet'),
+                             BPPARAM = BiocParallel::SerialParam()) {
     method <- match.arg(method)
     if (method == 'dreamlet') {
         stop('method "dreamlet" is post-MVP (mixed / repeated-measures designs) and not yet implemented')
     }
-    summ <- list(); pergene <- list()
+    jobs <- list()
     for (se in as.list(x)) {
         aggregation <- S4Vectors::metadata(se)$aggregation
         check_method_aggregation(method, aggregation)
         cmp <- enumerate_comparisons(se)
         for (i in seq_len(nrow(cmp))) {
-            d <- comparison_data(se, cmp$cluster[i], cmp$A[i], cmp$B[i])
-            key <- cmp$comparison[i]
-            # a fit the method cannot make (e.g. DESeq2 with one sample per group)
-            # is no fit: the comparison is then called on its design alone
-            fit <- if (!is.null(d) && length(d$group) >= 2) {
-                tryCatch(fit_null(d, method, aggregation), error = function(e) NULL)
-            } else {
-                NULL
-            }
-            if (is.null(fit)) {
-                summ[[key]] <- variance_summary(key, method, NULL)
-                next
-            }
-            pergene[[key]] <- fit
-            summ[[key]] <- variance_summary(key, method, fit)
+            jobs[[length(jobs) + 1]] <- list(se = se, cmp = cmp[i, ], aggregation = aggregation)
         }
     }
-    list(summary = do.call(rbind, summ), pergene = pergene)
+    # one fit per comparison, in parallel across comparisons; an error comes back
+    # as a value, so it survives worker processes
+    fits <- BiocParallel::bplapply(jobs, function(job) {
+        d <- comparison_data(job$se, job$cmp$cluster, job$cmp$A, job$cmp$B)
+        # no fit without pseudobulks in both groups: the design layer calls it
+        # Invalid, and power numbers for a one-group design would mean nothing.
+        # a fit the method cannot make (e.g. DESeq2 with one sample per group)
+        # is no fit either; its error is kept so the call can report it
+        if (is.null(d) || !all(table(d$group) > 0)) return(list(fit = NULL, error = NULL))
+        tryCatch(list(fit = fit_null(d, method, job$aggregation), error = NULL),
+                 error = function(e) list(fit = NULL, error = conditionMessage(e)))
+    }, BPPARAM = BPPARAM)
+    keys <- vapply(jobs, function(job) job$cmp$comparison, character(1))
+    names(fits) <- keys
+    summary <- do.call(rbind, lapply(keys, function(key) variance_summary(key, method, fits[[key]]$fit)))
+    errors <- unlist(lapply(fits, function(f) f$error))
+    attr(summary, 'errors') <- if (is.null(errors)) character(0) else errors
+    pergene <- Filter(Negate(is.null), lapply(fits, function(f) f$fit))
+    list(summary = summary, pergene = pergene)
 }
 
 #' Guard: count methods need integer sums; mean pseudobulks need limma (voom)
@@ -125,14 +132,39 @@ fit_null <- function(d, method, aggregation) {
                         'and not yet implemented'))
 }
 
-#' SE of the two-group log2FC contrast from an NB mean/dispersion fit
+#' SE of the log2FC contrast from an NB mean/dispersion fit
+#'
+#' Per gene, SE is the square root of the condition's diagonal element of
+#' (X'WX)^-1 on the comparison's full design,
+#' with the NB working weights w = 1/(1/mu + phi), so a covariate collinear with
+#' the condition inflates the SE as it does in the user's fit. Without
+#' covariates (two columns) this is the two-group form 1/sum_A w + 1/sum_B w.
 #' @noRd
-nb_se <- function(mu, phi, group) {
-    is_a <- group == 'A'
+nb_se <- function(mu, phi, group, design = NULL, coef = NULL) {
     w <- 1 / (1 / mu + phi)
-    sum_a <- rowSums(w[, is_a, drop = FALSE])
-    sum_b <- rowSums(w[, !is_a, drop = FALSE])
-    sqrt(1 / sum_a + 1 / sum_b) / log(2)
+    if (is.null(design) || ncol(design) <= 2) {
+        is_a <- group == 'A'
+        sum_a <- rowSums(w[, is_a, drop = FALSE])
+        sum_b <- rowSums(w[, !is_a, drop = FALSE])
+        return(sqrt(1 / sum_a + 1 / sum_b) / log(2))
+    }
+    p <- ncol(design)
+    # X'WX for every gene at once: column (j, k) of xx is x_j * x_k, so w %*% xx
+    # holds sum_i w_gi x_ij x_ik
+    idx <- expand.grid(j = seq_len(p), k = seq_len(p))
+    xx <- design[, idx$j, drop = FALSE] * design[, idx$k, drop = FALSE]
+    xtwx <- w %*% xx
+    v <- vapply(seq_len(nrow(w)), function(g) {
+        m <- matrix(xtwx[g, ], p, p)
+        # a column with no weight (a gene with no expected counts in every sample of
+        # one covariate level) has a diverging coefficient in the user's fit; the
+        # condition's SE is then its limit without that column
+        keep <- diag(m) > 1e-10 * max(diag(m))
+        if (!keep[coef]) return(NA_real_)
+        inv <- tryCatch(chol2inv(chol(m[keep, keep, drop = FALSE])), error = function(e) NULL)
+        if (is.null(inv)) NA_real_ else inv[sum(keep[seq_len(coef)]), sum(keep[seq_len(coef)])]
+    }, numeric(1))
+    sqrt(v) / log(2)
 }
 
 #' Align the stored cell-level theta to a set of genes (missing -> 0; all NA
@@ -175,8 +207,13 @@ fit_edger <- function(d) {
     phi_se <- if (is.null(full)) phi else full$ql_disp
     s2_post <- if (is.null(full)) rep(1, length(g)) else full$s2_post
     df_prior <- if (is.null(full)) stats::median(qfit$df.prior) else full$df_prior
-    df <- (length(d$group) - 2) + df_prior
-    list(genes = g, se_log2 = nb_se(mu, phi_se, d$group) * sqrt(s2_post), df = rep(df, length(g)),
+    # the SE and residual df come from the full design (condition and covariates),
+    # as in the user's QL test; without an estimable full design, the two-group form
+    bd <- build_design(d$group, d$covariates)
+    if (!bd$estimable) bd <- build_design(d$group)
+    df <- (length(d$group) - ncol(bd$design)) + df_prior
+    se_log2 <- nb_se(mu, phi_se, d$group, bd$design, bd$coef) * sqrt(s2_post)
+    list(genes = g, se_log2 = se_log2, df = rep(df, length(g)),
          pvalue = full$pvalue, logfc = full$logfc, s2_post = s2_post,
          group = d$group, n_i = d$nCells, nb = TRUE, phi_total = phi, phi_se = phi_se,
          theta = align_theta(d$theta, g), mean_count = rowMeans(d$counts[g, , drop = FALSE]),
@@ -225,7 +262,9 @@ fit_deseq2 <- function(d) {
     # on n - 2 df made the DESeq2 path badly pessimistic at few donors (E7: mid-range
     # bias -0.66 at 3 donors per group, ~0 with the normal reference)
     df <- Inf
-    list(genes = g, se_log2 = nb_se(mu, phi, d$group), df = rep(df, length(g)),
+    bd <- build_design(d$group, d$covariates)
+    if (!bd$estimable) bd <- build_design(d$group)
+    list(genes = g, se_log2 = nb_se(mu, phi, d$group, bd$design, bd$coef), df = rep(df, length(g)),
          pvalue = stats::setNames(wald$pvalue[ok], g),
          logfc = stats::setNames(wald$log2FoldChange[ok], g),
          group = d$group, n_i = d$nCells, nb = TRUE, phi_total = phi,

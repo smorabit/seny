@@ -47,9 +47,8 @@ See `vignette("seny")` for the full walk-through.
 
 ## Status
 
-Experimental. The package covers diagnostic layers 1, 2 and 4 and composition
-(subtype shifts inside a cluster, with two nested annotation levels passed to
-`annotations`). The call thresholds in `defaultThresholds()` are **provisional
-placeholders** being recalibrated from a validation study (OneK1K, AIDA); the
-composition thresholds are advisory until their own calibration. Outlier
-detection, empirical checks and an HTML report are planned.
+Submitted to Bioconductor. The package covers diagnostic layers 1, 2 and 4 and
+composition (subtype shifts inside a cluster, with two nested annotation levels
+passed to `annotations`), with an HTML report (`reportSeny()`). Each threshold in
+`defaultThresholds()` comes from a validation experiment (OneK1K, AIDA) or is a
+stated convention. Outlier detection and empirical checks are planned.

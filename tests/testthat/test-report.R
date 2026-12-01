@@ -36,8 +36,10 @@ test_that('settings and flags are attached for the report', {
     expect_equal(s$method, 'edgeR')
     expect_equal(s$targetLFC, 1)
     expect_true(all(c('cramerV', 'compFrac') %in% names(s$thresholds)))
-    # under edgeR an imbalance is reported without changing an Adequate call
-    expect_true(all(res$flags[res$call == 'Adequate'] %in% c('', 'imbalance')))
+    # under edgeR an imbalance is reported without changing an Adequate call, as
+    # are the informational notes
+    adequate_codes <- unlist(strsplit(res$flags[res$call == 'Adequate'], ';'))
+    expect_true(all(adequate_codes %in% c('imbalance', 'covariate_dropped', 'subtype_shift', 'same_cells')))
     expect_true(all(grepl('composition', res$flags[grepl('composition shift', res$reason)])))
 })
 

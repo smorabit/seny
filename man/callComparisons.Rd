@@ -18,17 +18,29 @@ callComparisons(
 \code{\link[=assessPseudobulk]{assessPseudobulk()}}, \code{\link[=estimateVariance]{estimateVariance()}} (its \verb{$summary}) and
 \code{\link[=estimateSensitivity]{estimateSensitivity()}}.}
 
-\item{thresholds}{A list from \code{\link[=defaultThresholds]{defaultThresholds()}}.}
+\item{thresholds}{A list from \code{\link[=defaultThresholds]{defaultThresholds()}}.
+A comparison whose design is not estimable, or with fewer than
+\code{thresholds$minSamples} samples in a group, has no power metrics (they are
+\code{NA} and its reason does not call it underpowered). An error raised by any
+layer for one comparison (kept in the layer table's \code{attr(, "errors")})
+makes that comparison Invalid, with the message in its reason and in the
+\code{error} column.
+
+Some notes are informational and never change the call: covariates left out
+of a comparison's design because they are constant there, a significant
+subtype shift too small for the composition flag at this power, and a
+cluster with exactly the cells of a coarser one (\code{same_cells_as}).}
 
 \item{composition}{Optional \verb{$summary} of \code{\link[=assessComposition]{assessComposition()}}. \code{NULL}
 (default) skips the composition columns and flag.}
 }
 \value{
 A \link[S4Vectors:DataFrame]{S4Vectors::DataFrame}, one row per comparison, with all metrics,
-the \code{call}, a \code{reason} string and \code{flags}, the same flags as short codes
-separated by \verb{;} (\code{confounded}, \code{imbalance}, \code{composition},
-\code{few_testable}, \code{underpowered}, \code{too_few_samples}, \code{not_estimable}; empty
-when adequate).
+the \code{call}, a \code{reason} string, \code{flags}, the same flags as short codes
+separated by \verb{;} (\code{error}, \code{confounded}, \code{imbalance}, \code{composition},
+\code{few_testable}, \code{underpowered}, \code{too_few_samples}, \code{not_estimable}, and
+the informational \code{covariate_dropped}, \code{subtype_shift} and \code{same_cells};
+empty when adequate), and \code{error}.
 }
 \description{
 Merges the layer metrics into one tidy table, one row per comparison, and

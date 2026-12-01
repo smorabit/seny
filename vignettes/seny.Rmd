@@ -21,13 +21,14 @@ library(BiocStyle)
 
 ## Installation
 
-`seny` is a Bioconductor package; install it with `r Biocpkg("BiocManager")`:
+`seny` is submitted to Bioconductor. Until it is accepted, install it from
+GitHub:
 
 ```{r install, eval = FALSE}
-if (!requireNamespace("BiocManager", quietly = TRUE)) {
-    install.packages("BiocManager")
+if (!requireNamespace("remotes", quietly = TRUE)) {
+    install.packages("remotes")
 }
-BiocManager::install("seny")
+remotes::install_github("smorabit/seny")
 ```
 
 ## What seny does
@@ -110,7 +111,77 @@ as.character(res_d$call[res_d$cluster == "CD8T"])
 ```
 
 NK has high between-donor variance at a modest cell count, so few genes are
-detectable at the target effect (**Underpowered**).
+detectable at the target effect (**Underpowered**). Its reason gives the
+effect size at which it would be adequate, and the per-gene significance level
+(alpha) behind the call with the `pi1` it comes from: by default each
+comparison's own fraction of BH discoveries, so a comparison with almost no
+discoveries is tested near Bonferroni.
+
+## Covariates
+
+`covariates` names donor-level columns that may be confounded with the
+condition. Each is screened (Cramer's V for a categorical column, the
+standardised mean difference for a numeric one, and the variance inflation
+factor for both) and also enters the fitted design, as it would in your own
+test. A covariate that is constant across one comparison's pseudobulks (fine for
+the dataset, but one level within a small cluster) is left out of that
+comparison's design and named in its reason.
+
+Pass every donor-level variable that could differ between the groups:
+sequencing chemistry, site and batch, and **sex** whenever a group can be
+sex-specific (breast cancer against another disease, for instance), where
+chromosome Y genes otherwise dominate the differential expression. A variable
+you want to know about but do not plan to adjust for goes in `screen` instead:
+it is checked the same way but stays out of the design and the power. That
+matters when it is nested in the condition for some clusters, where adjusting
+would make the comparison not estimable while screening reports it as
+confounded. The confounding reason names each covariate, says whether it is
+adjusted or only screened, and shows a categorical covariate's levels per group,
+so a confounding that rests on a few samples reads as such:
+
+```{r screen, eval = FALSE}
+res <- assessAll(sce, sample = "donor", group = "condition", annotations = "cell_type",
+                 covariates = "chemistry", screen = "site")
+```
+
+## Contrasts
+
+By default every level of `group` is compared with the first. `contrasts` picks
+the comparisons, each B vs A: `c(A, B)` names two levels, and
+`list(A = , B = )` pools several levels on a side, optionally naming the sides,
+so pooled and single-level contrasts share one run:
+
+```{r contrasts, eval = FALSE}
+contrasts <- list(
+    list(A = "healthy", B = c("lung", "breast", "other"), label = c(A = "healthy", B = "cancer")),
+    c("healthy", "lung"),
+    c("breast", "lung")
+)
+```
+
+The variance fits, the slow step, run in parallel across comparisons with
+`BPPARAM` (e.g. `BiocParallel::MulticoreParam(4)`).
+
+## When nothing is adequate
+
+In a small or noisy design every comparison can come out Underpowered at the
+target effect. The matrix is then one colour; the informative number is
+`lfc_adequate`, the absolute log2 fold change at which each comparison's
+expected recall would reach the Adequate threshold:
+
+```{r lfc-adequate}
+knitr::kable(as.data.frame(res)[, c("cluster", "expected_recall", "lfc_adequate", "call")],
+             digits = 2, row.names = FALSE)
+```
+
+`plotAdequacy(res, fill = "lfc_adequate")` draws it as a matrix, and
+`updateSensitivity()` re-runs the call at another target effect, `pi1` rule or
+threshold from the stored result, without refitting:
+
+```{r update-sensitivity}
+res_2 <- updateSensitivity(res, targetLFC = 2)
+table(before = res$call, after = res_2$call)
+```
 
 ## The traffic-light matrix
 
@@ -203,16 +274,22 @@ What to do with a composition Caution: test the subtypes separately (their own
 calls are in the same table), or interpret the broad cluster's DEGs with the
 attribution in hand. A cluster whose overall share differs between conditions is
 reported (`share_A`, `share_B`, `share_fdr`) but not flagged, since that alone
-does not bias DE within it. With a single annotation level the composition is
-`"not assessed"`.
+does not bias DE within it. These shares are of all the sample's cells, so they
+assume unsorted cells: when fractions are sorted and loaded in fixed proportions
+(e.g. CD45+ and CD45-), they reflect the loading, not the biology. A
+significant subtype shift too small to make genes look DE at the comparison's
+power is reported in the reason without a Caution. A cluster with exactly the
+cells of a coarser one (the parent's only subtype) is marked in `same_cells_as`.
+With a single annotation level the composition is `"not assessed"`.
 
 ## Sharing the results
 
 `reportSeny()` writes the whole assessment to one self-contained HTML file: a
 summary of the calls and their reasons, the traffic-light matrices, a sortable
 table of every comparison, the composition flags and a card per comparison
-(flagged ones first, up to `maxCards`). It needs pandoc, which ships with
-RStudio.
+(flagged ones first, up to `maxCards`), the effect size each comparison would
+need, and the significance level behind the calls. It needs pandoc, which ships
+with RStudio.
 
 ```{r report, eval = FALSE}
 reportSeny(res2, file = "seny_report.html")
@@ -224,9 +301,8 @@ For an editable version, `rmarkdown::draft("my_report.Rmd", template =
 ## Thresholds and honest reporting
 
 The numeric cut-offs that drive the call live in `defaultThresholds()` and can be
-overridden. They are **provisional placeholders** --- the final values are being
-derived from a validation study (OneK1K, AIDA and an in-house atlas), not chosen
-up front.
+overridden. Each comes from a validation experiment (OneK1K, AIDA) or is a stated
+convention; `?defaultThresholds` gives the source of each.
 
 ```{r thresholds}
 str(defaultThresholds())

@@ -76,8 +76,9 @@ cells_one <- function(res, row) {
     pb <- require_attr(res, 'pb')
     se <- pb[[row$annotation]]
     cd <- as.data.frame(SummarizedExperiment::colData(se))
-    cd <- cd[cd$cluster == row$cluster & cd$group %in% c(row$A, row$B), , drop = FALSE]
-    cd$group <- factor(cd$group, levels = c(row$A, row$B))
+    sides <- contrast_sides(S4Vectors::metadata(se), row$A, row$B)
+    cd <- cd[cd$cluster == row$cluster & cd$group %in% c(sides$A, sides$B), , drop = FALSE]
+    cd$group <- factor(ifelse(cd$group %in% sides$B, row$B, row$A), levels = c(row$A, row$B))
     ggplot2::ggplot(cd, ggplot2::aes(x = .data$group, y = .data$nCells, color = .data$group)) +
         ggplot2::geom_boxplot(outlier.shape = NA, width = 0.5) +
         ggbeeswarm::geom_quasirandom(width = 0.25, size = 1.2, alpha = 0.6) +

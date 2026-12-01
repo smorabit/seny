@@ -41,10 +41,15 @@
 #' @param alphaFixed Optional fixed per-gene significance level. `NULL` (default)
 #'   uses the `pi1`-mapped level alone; a number makes the call use the stricter
 #'   of the two (the larger MDE).
+#' @param recallTarget Expected recall that counts as adequate, for
+#'   `lfc_adequate`. Default `defaultThresholds()$sensitivity` (0.5).
 #' @param calibrate Reserved; must be `FALSE` in the MVP.
 #' @return A `data.frame`, one row per comparison, with `target_lfc`, the `pi1`
-#'   and per-gene `alpha` used, `expected_recall` (the summary behind the call),
-#'   `sensitivity_fraction`, `median_mde`,
+#'   and per-gene `alpha` used, `pi1_rule` (`"discoveries"` or `"fixed"`),
+#'   `n_discoveries` (genes the comparison's own test calls at `fdr`),
+#'   `expected_recall` (the summary behind the call), `lfc_adequate` (the
+#'   smallest absolute log2 fold change at which the expected recall reaches
+#'   `recallTarget`, at the same alpha; `Inf` beyond a 2^20-fold change), `sensitivity_fraction`, `median_mde`,
 #'   `median_mde_fdr`, `median_mde_fixed` (`NA` without `alphaFixed`) and
 #'   `median_power`.
 #' @examples
@@ -56,7 +61,8 @@
 #' sens[, c("comparison", "expected_recall")]
 #' @export
 estimateSensitivity <- function(variance, targetLFC = 1, power = 0.8, fdr = 0.05,
-                                pi1 = 'discoveries', alphaFixed = NULL, calibrate = FALSE) {
+                                pi1 = 'discoveries', alphaFixed = NULL,
+                                recallTarget = defaultThresholds()$sensitivity, calibrate = FALSE) {
     if (isTRUE(calibrate)) stop('power calibration is not available in the MVP (calibrate must be FALSE)')
     if (is.character(pi1) && !identical(pi1, 'discoveries')) {
         stop('pi1 must be "discoveries" or a number in (0, 1)')
@@ -65,9 +71,12 @@ estimateSensitivity <- function(variance, targetLFC = 1, power = 0.8, fdr = 0.05
         fit <- variance$pergene[[key]]
         cur_pi1 <- resolve_pi1(pi1, fit$pvalue, fdr)
         ap <- analytic_power(fit, targetLFC, power, fdr, cur_pi1, alphaFixed)
-        data.frame(comparison = key, target_lfc = targetLFC, pi1 = cur_pi1,
-                   alpha = sensitivity_alpha(power, fdr, cur_pi1, alphaFixed)[['call']],
-                   expected_recall = mean(ap$power),
+        cur_alpha <- sensitivity_alpha(power, fdr, cur_pi1, alphaFixed)[['call']]
+        data.frame(comparison = key, target_lfc = targetLFC, pi1 = cur_pi1, alpha = cur_alpha,
+                   pi1_rule = if (is.numeric(pi1) || is.null(fit$pvalue)) 'fixed' else 'discoveries',
+                   n_discoveries = n_discoveries(fit$pvalue, fdr),
+                   expected_recall = mean(ap$power, na.rm = TRUE),
+                   lfc_adequate = lfc_at_recall(fit, cur_alpha, recallTarget),
                    sensitivity_fraction = mean(ap$mde <= targetLFC),
                    median_mde = stats::median(ap$mde),
                    median_mde_fdr = stats::median(ap$mde_fdr),
@@ -78,7 +87,8 @@ estimateSensitivity <- function(variance, targetLFC = 1, power = 0.8, fdr = 0.05
     seen <- vapply(rows, function(r) r$comparison, character(1))
     missing <- setdiff(variance$summary$comparison, seen)
     for (key in missing) rows[[length(rows) + 1]] <- data.frame(comparison = key,
-        target_lfc = targetLFC, pi1 = NA_real_, alpha = NA_real_, expected_recall = NA_real_,
+        target_lfc = targetLFC, pi1 = NA_real_, alpha = NA_real_, pi1_rule = NA_character_,
+        n_discoveries = NA_integer_, expected_recall = NA_real_, lfc_adequate = NA_real_,
         sensitivity_fraction = NA_real_,
         median_mde = NA_real_, median_mde_fdr = NA_real_, median_mde_fixed = NA_real_,
         median_power = NA_real_, stringsAsFactors = FALSE)
@@ -94,6 +104,25 @@ resolve_pi1 <- function(pi1, pvalue, fdr) {
     if (length(p) == 0) return(0.05)
     m <- length(p)
     max(sum(stats::p.adjust(p, 'BH') < fdr) / m, 1 / m)
+}
+
+#' Genes the comparison's own test calls at fdr (BH); NA without p-values
+#' @noRd
+n_discoveries <- function(pvalue, fdr) {
+    p <- pvalue[!is.na(pvalue)]
+    if (length(p) == 0) return(NA_integer_)
+    sum(stats::p.adjust(p, 'BH') < fdr)
+}
+
+#' The smallest absolute log2 fold change at which the mean per-gene power (the
+#' expected recall) reaches `recall`, at per-gene level `alpha`; Inf when even a
+#' 2^20-fold change falls short
+#' @noRd
+lfc_at_recall <- function(fit, alpha, recall) {
+    if (is.na(alpha) || length(fit$se_log2) == 0) return(NA_real_)
+    gap <- function(t) mean(power_from_se(fit$se_log2, fit$df, t, alpha), na.rm = TRUE) - recall
+    if (gap(20) < 0) return(Inf)
+    stats::uniroot(gap, c(0, 20), tol = 1e-4)$root
 }
 
 #' Per-gene significance levels: the FDR mapped through pi1 (Jung 2005, capped

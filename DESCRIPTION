@@ -1,6 +1,6 @@
 Package: seny
 Title: Sanity Checks for Differential Expression in Noisy Data
-Version: 0.99.1
+Version: 0.99.2
 Authors@R:
     person("Samuel", "Morabito", email = "smorabit82@gmail.com", role = c("aut", "cre"),
            comment = c(ORCID = "0000-0002-7768-4856"))

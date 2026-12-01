@@ -19,6 +19,7 @@ export(plotRegime)
 export(plotSensitivity)
 export(plotVariance)
 export(reportSeny)
+export(updateSensitivity)
 importFrom(S4Vectors,
   "metadata<-",
   DataFrame,

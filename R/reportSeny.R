@@ -2,7 +2,9 @@
 #'
 #' Renders an [assessAll()] result into one self-contained HTML file: a summary
 #' of the calls and the reasons behind them, a reminder that every comparison
-#' run should be reported, the traffic-light matrices, a sortable and
+#' run should be reported, the traffic-light matrices, the effect size each
+#' comparison would need to be adequate, the significance level (and `pi1`)
+#' behind the calls, a sortable and
 #' searchable table of every comparison, the design and variance plots, the
 #' composition flags, a card per comparison ([plotComparison()]), and the
 #' thresholds used with their sources.
@@ -20,7 +22,8 @@
 #' @param res The result of [assessAll()].
 #' @param file Path of the HTML file to write. Default `"seny_report.html"`.
 #' @param title Report title.
-#' @param maxCards Maximum number of comparison cards. Default 100.
+#' @param maxCards Maximum number of comparison cards. Default 30, which keeps
+#'   the file a few MB; every comparison is in the table either way.
 #' @param open Open the report in a browser when done. Default
 #'   `interactive()`.
 #' @return The path of the report, invisibly.
@@ -34,7 +37,7 @@
 #'     file.exists(out)
 #' }
 #' @export
-reportSeny <- function(res, file = 'seny_report.html', title = 'seny report', maxCards = 100,
+reportSeny <- function(res, file = 'seny_report.html', title = 'seny report', maxCards = 30,
                        open = interactive()) {
     require_attr(res, 'pb')
     for (pkg in c('rmarkdown', 'DT')) {

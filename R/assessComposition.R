@@ -8,7 +8,9 @@
 #' 1. **Cluster share** (every annotation level, reported only): the cluster's
 #'    share of each sample's cells, A vs B, tested with `speckle::propeller`
 #'    (arcsin-square-root proportions, limma). A cluster whose share shifts is
-#'    not a problem for DE within it, so this never changes the call.
+#'    not a problem for DE within it, so this never changes the call. The
+#'    shares are of all the sample's cells, so they assume unsorted cells: with
+#'    sorted fractions loaded in fixed proportions they reflect the loading.
 #' 2. **Subtype shift within the cluster** (needs a finer annotation nested in
 #'    this one, see [pbSetup()]): propeller on the children's shares of the
 #'    parent's cells, over the comparison's samples.
@@ -56,7 +58,9 @@
 #'   the most shifted child `comp_child` with `comp_share_A`, `comp_share_B` and
 #'   `comp_min_fdr`; `exp_comp_deg`, `frac_comp_expected`; `n_comp_sensitive`,
 #'   `frac_comp_sensitive`; `n_parent_deg`,
-#'   `n_comp_driven`, `frac_comp_driven`), `genes` (per gene and comparison:
+#'   `n_comp_driven`, `frac_comp_driven`; `same_cells_as`, the coarser
+#'   cluster whose cells this one repeats when it is that cluster's only
+#'   subtype, else `NA`), `genes` (per gene and comparison:
 #'   `lfc_comp`, `comp_power`, `mde`, `sensitive`, the observed `logfc`, `padj`, `parent_de`,
 #'   `child_de` and the attribution `label`) and `proportions` (per sample and
 #'   child, the child's share of the parent).
@@ -77,7 +81,8 @@ assessComposition <- function(x, variance, sensitivity, power = 0.8, fdr = 0.05,
     hier <- S4Vectors::metadata(x)$hierarchy
     sens <- as.data.frame(sensitivity)
     alpha_of <- stats::setNames(sens$alpha, sens$comparison)
-    rows <- list(); genes <- list(); props <- list()
+    rows <- list(); genes <- list(); props <- list(); errors <- character(0)
+    same <- same_cell_sets(hier)
 
     for (se in as.list(x)) {
         md <- S4Vectors::metadata(se)
@@ -88,9 +93,12 @@ assessComposition <- function(x, variance, sensitivity, power = 0.8, fdr = 0.05,
         for (i in seq_len(nrow(cmp))) {
             key <- cmp$comparison[i]; cl <- cmp$cluster[i]; A <- cmp$A[i]; B <- cmp$B[i]
             ck <- paste(A, B)
-            if (is.null(share_cache[[ck]])) share_cache[[ck]] <- cluster_share(md$cell_counts, A, B)
+            sides <- contrast_sides(md, A, B)
+            if (is.null(share_cache[[ck]])) share_cache[[ck]] <- cluster_share(md$cell_counts, sides)
             sh <- share_cache[[ck]]
             row <- empty_composition_row(key)
+            hit <- same$annotation == ann & same$cluster == cl
+            if (any(hit)) row$same_cells_as <- same$same_cells_as[hit][1]
             if (!is.null(sh) && cl %in% sh$cluster) {
                 j <- match(cl, sh$cluster)
                 row$share_A <- sh$share_A[j]; row$share_B <- sh$share_B[j]; row$share_fdr <- sh$fdr[j]
@@ -102,9 +110,14 @@ assessComposition <- function(x, variance, sensitivity, power = 0.8, fdr = 0.05,
             if (is.null(fit)) {
                 row$composition <- 'no fit'; rows[[key]] <- row; next
             }
-            res <- parent_composition(se, x[[child_ann]], hier, ann, child_ann, cl, A, B,
-                                      key, fit, alpha_of[[key]], variance$pergene, power,
-                                      fdr, reference, th)
+            res <- tryCatch(
+                parent_composition(se, x[[child_ann]], hier, ann, child_ann, cl, A, B, sides,
+                                   key, fit, alpha_of[[key]], variance$pergene, power,
+                                   fdr, reference, th),
+                error = function(e) {
+                    errors[key] <<- conditionMessage(e)
+                    list(status = 'error')
+                })
             row$composition <- res$status
             if (!is.null(res$summary)) row[names(res$summary)] <- res$summary
             rows[[key]] <- row
@@ -112,8 +125,32 @@ assessComposition <- function(x, variance, sensitivity, power = 0.8, fdr = 0.05,
             props[[key]] <- res$proportions
         }
     }
-    list(summary = do.call(rbind, rows), genes = do.call(rbind, genes),
-         proportions = do.call(rbind, props))
+    summary <- do.call(rbind, rows)
+    attr(summary, 'errors') <- errors
+    list(summary = summary, genes = do.call(rbind, genes), proportions = do.call(rbind, props))
+}
+
+#' Clusters that hold exactly the cells of a coarser cluster (the parent's only
+#' child, with all of its cells): their comparisons repeat the parent's. Each is
+#' named after its closest such parent, as `annotation:cluster`
+#' @noRd
+same_cell_sets <- function(hier) {
+    none <- data.frame(annotation = character(0), cluster = character(0),
+                       same_cells_as = character(0), stringsAsFactors = FALSE)
+    if (is.null(hier)) return(none)
+    m <- hier$map
+    pair <- paste(m$parent_annotation, m$child_annotation, m$parent)
+    n_child <- table(pair)
+    # the parent's only child, and the child wholly inside it: the same cells
+    m <- m[as.integer(n_child[pair]) == 1 & m$purity == 1, , drop = FALSE]
+    if (nrow(m) == 0) return(none)
+    # the closest parent level is the finer one (more clusters)
+    n_cl <- tapply(hier$map$child, hier$map$child_annotation, function(z) length(unique(z)))
+    depth <- ifelse(m$parent_annotation %in% names(n_cl), n_cl[m$parent_annotation], 0)
+    m <- m[order(-depth), , drop = FALSE]
+    m <- m[!duplicated(paste(m$child_annotation, m$child)), , drop = FALSE]
+    data.frame(annotation = m$child_annotation, cluster = m$child,
+               same_cells_as = paste0(m$parent_annotation, ':', m$parent), stringsAsFactors = FALSE)
 }
 
 #' Composition row with nothing assessed yet
@@ -125,7 +162,7 @@ empty_composition_row <- function(key) {
                exp_comp_deg = NA_real_, frac_comp_expected = NA_real_,
                n_comp_sensitive = NA_integer_, frac_comp_sensitive = NA_real_,
                n_parent_deg = NA_integer_, n_comp_driven = NA_integer_,
-               frac_comp_driven = NA_real_, stringsAsFactors = FALSE)
+               frac_comp_driven = NA_real_, same_cells_as = NA_character_, stringsAsFactors = FALSE)
 }
 
 #' The finest annotation level directly nested in `ann` (fewest clusters among
@@ -160,22 +197,22 @@ propeller_test <- function(counts, grp) {
 
 #' Every cluster's share of each sample's cells, A vs B (part 1)
 #' @noRd
-cluster_share <- function(cell_counts, A, B) {
-    cc <- cell_counts[cell_counts$group %in% c(A, B), ]
+cluster_share <- function(cell_counts, sides) {
+    cc <- cell_counts[cell_counts$group %in% c(sides$A, sides$B), ]
     if (nrow(cc) == 0) return(NULL)
     m <- stats::xtabs(nCells ~ cluster + sample, data = cc)
     m <- matrix(m, nrow(m), dimnames = dimnames(m))
     s_grp <- tapply(cc$group, cc$sample, function(z) z[1])[colnames(m)]
-    propeller_test(m, ifelse(s_grp == B, 'B', 'A'))
+    propeller_test(m, ifelse(s_grp %in% sides$B, 'B', 'A'))
 }
 
 #' Parts 2-4 for one parent comparison
 #' @noRd
-parent_composition <- function(se, child_se, hier, ann, child_ann, cl, A, B, key, fit,
+parent_composition <- function(se, child_se, hier, ann, child_ann, cl, A, B, sides, key, fit,
                                alpha, pergene, power, fdr, reference, th) {
     cd <- as.data.frame(SummarizedExperiment::colData(se))
-    sel <- cd$cluster == cl & cd$group %in% c(A, B)
-    s_grp <- stats::setNames(ifelse(cd$group[sel] == B, 'B', 'A'), cd$sample[sel])
+    sel <- cd$cluster == cl & cd$group %in% c(sides$A, sides$B)
+    s_grp <- stats::setNames(ifelse(cd$group[sel] %in% sides$B, 'B', 'A'), cd$sample[sel])
     hc <- hier$cells[hier$cells$parent_annotation == ann & hier$cells$child_annotation == child_ann &
                      hier$cells$parent == cl & hier$cells$sample %in% names(s_grp), ]
     if (length(unique(hc$child)) < 2) return(list(status = 'single child'))
@@ -193,7 +230,7 @@ parent_composition <- function(se, child_se, hier, ann, child_ann, cl, A, B, key
                               share = as.vector(prop), stringsAsFactors = FALSE)
 
     g <- fit$genes
-    pred <- shift_only_change(child_se, rownames(m), g, A, reference, p_a, p_b, fit, alpha, power)
+    pred <- shift_only_change(child_se, rownames(m), g, sides$A, reference, p_a, p_b, fit, alpha, power)
     att <- attribute_degs(g, fit, pred$lfc_comp, child_ann, rownames(m), A, B, pergene, fdr, th)
 
     top <- if (is.null(shift)) NULL else shift[which.min(shift$fdr), ]
@@ -204,7 +241,8 @@ parent_composition <- function(se, child_se, hier, ann, child_ann, cl, A, B, key
         comp_share_A = if (is.null(top)) NA_real_ else top$share_A,
         comp_share_B = if (is.null(top)) NA_real_ else top$share_B,
         comp_min_fdr = if (is.null(top)) NA_real_ else top$fdr,
-        exp_comp_deg = sum(pred$comp_power), frac_comp_expected = mean(pred$comp_power),
+        exp_comp_deg = sum(pred$comp_power, na.rm = TRUE),
+        frac_comp_expected = mean(pred$comp_power, na.rm = TRUE),
         n_comp_sensitive = sum(pred$sensitive), frac_comp_sensitive = mean(pred$sensitive),
         n_parent_deg = n_deg, n_comp_driven = n_comp,
         frac_comp_driven = if (n_deg > 0) n_comp / n_deg else NA_real_)
@@ -253,6 +291,24 @@ attribute_degs <- function(g, fit, lfc_comp, child_ann, children, A, B, pergene,
                stringsAsFactors = FALSE)
 }
 
+#' Gene totals and cell numbers summed over several groups, for the children
+#' (NULL without groups)
+#' @noRd
+pool_group_totals <- function(groups, children) {
+    if (!length(groups)) return(NULL)
+    counts <- 0; cells <- stats::setNames(rep(0, length(children)), children)
+    for (g in groups) {
+        cur_children <- intersect(children, colnames(g$counts))
+        cur_counts <- matrix(0, nrow(g$counts), length(children),
+                             dimnames = list(rownames(g$counts), children))
+        cur_counts[, cur_children] <- g$counts[, cur_children, drop = FALSE]
+        counts <- counts + cur_counts
+        cur_cells <- g$cells[cur_children]
+        cells[cur_children] <- cells[cur_children] + ifelse(is.na(cur_cells), 0, cur_cells)
+    }
+    list(counts = counts, cells = cells)
+}
+
 #' Per-cell mean count of each gene in each child (`c`, genes x children) and the
 #' children's per-cell library sizes (`L`), pooled or from the reference group
 #' (pooled for a child without reference-group cells)
@@ -261,8 +317,9 @@ child_expression <- function(totals, children, genes, A, reference) {
     children <- intersect(children, colnames(totals$counts))
     cnt <- totals$counts[, children, drop = FALSE]
     cells <- totals$cells[children]
-    if (reference == 'reference' && !is.null(totals$by_group[[A]])) {
-        ref <- totals$by_group[[A]]
+    # the reference side can pool several group levels
+    ref <- pool_group_totals(totals$by_group[intersect(A, names(totals$by_group))], children)
+    if (reference == 'reference' && !is.null(ref)) {
         ref_cells <- ref$cells[children]
         has <- children[!is.na(ref_cells) & ref_cells > 0]
         cnt[, has] <- ref$counts[, has, drop = FALSE]
